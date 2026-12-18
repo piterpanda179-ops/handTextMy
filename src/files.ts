@@ -133,7 +133,7 @@ export async function importDoc(f: File, progress: Progress) {
   async function ocr(src: File | HTMLCanvasElement) {
     if (!worker) {
       const { createWorker } = await import('tesseract.js')
-      const base = location.origin + __OCR_BASE__
+      const base = new URL(`${import.meta.env.BASE_URL}${__OCR_BASE__}`, location.origin).href
       worker = await createWorker('rus+eng', 1, {
         workerPath: base + '/worker.min.js',
         corePath: base,

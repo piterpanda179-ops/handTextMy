@@ -4,11 +4,11 @@
 
 **О почерках.** «Шрифт 1» — векторная реконструкция по JPG-образцам из `src/pen.ts`. Шрифты 2–10 — адаптированные по публичным образцам HandtextAI открытые аналоги: Marck Script, Bad Script, Comforter, Pangolin, Pacifico, Caveat, Neucha, Shantell Sans и Underdog. Формы отдельных букв, соединения и переносы могут отличаться от HandtextAI. Каждый новый почерк содержит русский алфавит, латиницу и цифры. WOFF2-файлы загружаются при выборе; лицензии расположены в `public/font-licenses/`. Формулы рисует MathJax, интерфейс использует Onest.
 
-## Публикация через GitHub и Render
+## Публикация
 
-1. Распакуйте архив. Создайте на GitHub пустой репозиторий, например `handtext-personal`. Он может быть приватным.
-2. Через **Add file → Upload files** загрузите **содержимое** распакованной папки. В корне репозитория должны лежать `package.json`, `package-lock.json`, `render.yaml`, `index.html`, `vite.config.ts`, `tsconfig.json`, `.gitignore`, `README.md` и папки `src/`, `public/`. Нажмите **Commit changes**. Сам ZIP загружать не нужно.
-3. В [Render](https://dashboard.render.com/) выберите **New → Blueprint**, подключите GitHub и выберите репозиторий. Render прочитает `render.yaml`. Подтвердите создание сайта и дождитесь статуса **Live**. Откройте выданный адрес `https://…onrender.com`.
+- Основной сайт: [GitHub Pages](https://piterpanda179-ops.github.io/handTextMy/). В **Settings → Pages** источником выбраны **GitHub Actions**. `.github/workflows/deploy-pages.yml` собирает и публикует `dist/` при изменении ветки `main`. `HANDTEXT_BASE=/handTextMy/` задаёт префикс адресов, включая ресурсы OCR.
+- Резервный сайт: [Render](https://handtextmyx.onrender.com/). Тот же коммит собирается без `HANDTEXT_BASE`, для публикации в корне `/`. Старые локальные записи можно выгрузить с Render: настройки и хранилище браузера привязаны к домену, поэтому на GitHub Pages они не переносятся автоматически. Скачанный JSON открывается на обеих площадках.
+- Для возврата к предыдущей версии создайте `git revert` для соответствующего коммита и отправьте его в `main`. Для сохранения публикации на GitHub Pages оставьте workflow и исправления базовых путей.
 
 ### Если настраиваете Static Site вручную
 
@@ -46,7 +46,7 @@ npm run build
 npm run preview
 ```
 
-`npm run build` проверяет TypeScript и создаёт `dist/`, включая версионированную папку `dist/ocr/` с WebAssembly и моделями распознавания. При запуске в режиме разработки они копируются в `public/ocr/`. Не добавляйте `node_modules/`, `dist/` и сгенерированную `public/ocr/` в репозиторий.
+`npm run build` проверяет TypeScript и создаёт `dist/`, включая версионированную папку `dist/ocr/` с WebAssembly и моделями распознавания. В режиме разработки Vite отдаёт те же ресурсы из зависимостей. Если после старой версии осталась `public/ocr/`, переместите её за пределы проекта, чтобы не дублировать данные в сборке. `node scripts/check-build.mjs /` проверяет сборку для Render; для сборки с `HANDTEXT_BASE=/handTextMy/` передайте `/handTextMy/`.
 
 ## Как пользоваться
 

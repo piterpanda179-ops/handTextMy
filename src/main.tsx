@@ -240,7 +240,7 @@ function Workspace({
       <header>
         <div className="container head">
           <div className="brand">
-            <img alt="" src="/pen.svg" />
+            <img alt="" src={`${import.meta.env.BASE_URL}pen.svg`} />
             Handtext
           </div>
           <i />
