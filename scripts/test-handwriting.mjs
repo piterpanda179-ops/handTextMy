@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 
-const server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' })
+const server = await createServer({
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+  appType: 'custom',
+})
 try {
   const { planHand } = await server.ssrLoadModule('/src/handwriting/strokes.ts')
   const { defaults, readBackup } = await server.ssrLoadModule('/src/model.ts')
