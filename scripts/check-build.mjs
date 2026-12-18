@@ -13,8 +13,39 @@ const ocrRoot = 'dist/ocr'
 const folders = readdirSync(ocrRoot)
 assert.equal(folders.length, 1, 'Expected exactly one version of OCR assets')
 assert.match(folders[0], /^[0-9a-f]{16}$/)
-for (const file of ['worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-lstm.wasm.js', 'rus.traineddata.gz', 'eng.traineddata.gz']) {
+for (const file of [
+  'worker.min.js',
+  'tesseract-core-simd-lstm.wasm.js',
+  'tesseract-core-lstm.wasm.js',
+  'rus.traineddata.gz',
+  'eng.traineddata.gz',
+]) {
   assert.ok(statSync(join(ocrRoot, folders[0], file)).size > 0, file)
 }
-assert.ok(readdirSync('dist/assets').some((file) => file.startsWith('pdf.worker.min-') && file.endsWith('.mjs')))
+assert.ok(
+  readdirSync('dist/assets').some((file) => file.startsWith('pdf.worker.min-') && file.endsWith('.mjs')),
+)
+const alphabet = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'
+for (const id of [11, 13, 22]) {
+  const assets = readdirSync('dist/assets')
+  const model = assets.find((name) => name.startsWith(`hand-${id}-`) && name.endsWith('.json'))
+  assert.ok(model, `Missing handwriting model ${id}`)
+  assert.ok(
+    assets.some((name) => name.startsWith(`hand-${id}-`) && name.endsWith('.webp')),
+    `Missing preview ${id}`,
+  )
+  const { glyphs, words } = JSON.parse(readFileSync(join('dist/assets', model), 'utf8'))
+  for (const char of `${alphabet}${alphabet.toUpperCase()}0123456789`) {
+    assert.ok(glyphs[char]?.length >= 2, `Model ${id} needs independent samples for ${char}`)
+  }
+  for (const variants of [...Object.values(glyphs), ...Object.values(words)]) {
+    for (const [advance, strokes] of variants) {
+      assert.ok(Number.isFinite(advance) && advance > 0)
+      assert.ok(strokes.length)
+      for (const stroke of strokes) {
+        assert.ok(stroke.length >= 2 && stroke.length % 2 === 0 && stroke.every(Number.isFinite))
+      }
+    }
+  }
+}
 console.log(`Static build verified under ${base}`)

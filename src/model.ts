@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/react'
 import { handId } from './handwriting'
+import { instruments } from './handwriting/strokes'
 
 export const colors = ['#254285', '#202128', '#ad3036', '#24664a', '#59429a', '#196979', '#74492e', '#db6c14']
 export const papers = [
@@ -41,24 +42,34 @@ export const defaults = {
   paperColor: '#ffffff',
   ruleColor: '#b6d1f1',
   seed: 11,
+  natural: 75,
+  joins: true,
+  instrument: 'ballpoint' as keyof typeof instruments,
 }
 export type Settings = typeof defaults
 const preferencesKey = 'handtext:settings'
 
+function allowedSettings(settings: Partial<Settings>) {
+  const values = Object.entries(defaults).map(([key, fallback]) => {
+    const value = settings?.[key as keyof Settings]
+    return [
+      key,
+      typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))
+        ? value
+        : fallback,
+    ]
+  })
+  const result = { ...defaults, ...Object.fromEntries(values) }
+  result.hand = handId(result.hand)
+  if (!Object.hasOwn(instruments, result.instrument)) result.instrument = defaults.instrument
+  result.natural = Math.max(0, Math.min(100, result.natural))
+  return result
+}
+
 export function preferences(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? '{}')
-    const entries = Object.entries(defaults).map(([key, fallback]) => {
-      const value = saved?.[key]
-      return [
-        key,
-        typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))
-          ? value
-          : fallback,
-      ]
-    })
-    const settings = { ...defaults, ...Object.fromEntries(entries) }
-    settings.hand = handId(settings.hand)
+    const settings = allowedSettings(saved)
     if (!Object.hasOwn(sizes, settings.format) || !papers[settings.paper]) return { ...defaults }
     return settings
   } catch {
@@ -68,7 +79,7 @@ export function preferences(): Settings {
 
 export function savePreferences(s: Settings) {
   try {
-    localStorage.setItem(preferencesKey, JSON.stringify(s))
+    localStorage.setItem(preferencesKey, JSON.stringify(allowedSettings(s)))
   } catch {
     // Editing still works if browser preferences are unavailable.
   }
@@ -105,7 +116,15 @@ export function readBackup(text: string): Doc {
   }
   if (d?.body?.type !== 'doc' || !Array.isArray(d.sketches) || !d.s || typeof d.title !== 'string')
     throw invalid
-  const s: Settings = { ...d.s, hand: handId(d.s.hand) }
+  const { natural, joins, instrument } = defaults
+  const previous: Partial<Settings> = d.s
+  const s = {
+    ...previous,
+    natural: previous.natural ?? natural,
+    joins: previous.joins ?? joins,
+    instrument: previous.instrument ?? instrument,
+    hand: handId(previous.hand),
+  } as Settings
   for (const key of Object.keys(defaults) as (keyof Settings)[]) {
     if (typeof s[key] !== typeof defaults[key] || (typeof s[key] === 'number' && !Number.isFinite(s[key])))
       throw invalid
@@ -118,7 +137,10 @@ export function readBackup(text: string): Doc {
     s.size < 14 ||
     s.size > 48 ||
     s.space < 10 ||
-    s.tracking < -2
+    s.tracking < -2 ||
+    s.natural < 0 ||
+    s.natural > 100 ||
+    !Object.hasOwn(instruments, s.instrument)
   )
     throw invalid
   for (const n of d.sketches) {
@@ -131,7 +153,7 @@ export function readBackup(text: string): Doc {
     )
       throw invalid
   }
-  return { ...d, s }
+  return { ...d, s: allowedSettings(s) }
 }
 export const empty = (): Doc => ({
   id: crypto.randomUUID(),

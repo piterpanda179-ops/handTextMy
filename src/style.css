@@ -742,27 +742,81 @@ dialog {
 }
 .fontList {
   display: grid;
-  gap: 3px;
+  gap: 6px;
 }
-.fontList button {
+.handSearch {
+  box-sizing: border-box;
   width: 100%;
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) 16px;
-  justify-items: start;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 12px;
+  font: inherit;
+  padding: 7px 8px;
 }
-.fontList button[aria-pressed='true'] {
+.handFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+.handFilters button {
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.handFilters button[aria-pressed='true'],
+.handStar[aria-pressed='true'] {
   background: var(--pale);
   color: var(--blue);
 }
-.fontList canvas,
+.handStar[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.handCard,
+.handCustom {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.handCustom {
+  margin-bottom: 8px;
+  padding: 7px;
+}
+.handCustom canvas {
+  display: block;
+  width: 100%;
+}
+.handChoice {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  justify-items: start;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.handChoice[aria-pressed='true'] {
+  background: var(--pale);
+  color: var(--blue);
+}
+.handChoice canvas,
+.handChoice img,
 .fontExample {
-  width: min(100%, 190px);
+  grid-row: 2;
+  width: min(100%, 270px);
   aspect-ratio: 328 / 56;
+  object-fit: contain;
+}
+.handActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin: 0 5px 4px;
+}
+.handStar {
+  padding: 5px;
+  border-radius: 5px;
 }
 .fontExample {
   background-repeat: no-repeat;

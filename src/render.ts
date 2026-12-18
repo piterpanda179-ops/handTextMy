@@ -1,7 +1,8 @@
 import { advance, glyph } from './pen'
 import { dimensions, type Sketch, type Settings } from './model'
 import { horizontal, leftEdge, step, type Page, type Run } from './layout'
-import { drawHand } from './handwriting'
+import { drawHand, isStrokeHand, shapeHand } from './handwriting'
+import { drawStrokeHand } from './handwriting/strokes'
 
 type Ctx = CanvasRenderingContext2D
 let grain: HTMLCanvasElement | undefined
@@ -132,6 +133,28 @@ function word(c: Ctx, r: Run, s: Settings, rng: () => number) {
   }
   c.fillStyle = c.strokeStyle = r.ink
   const m = s.movement
+  if (isStrokeHand(s.hand)) {
+    if (r.writing) {
+      const { plan, seed } = r.writing
+      c.save()
+      c.translate(0, 50)
+      c.transform(horizontal, 0, -s.tilt / 100 - (r.italic ? 0.16 : 0), 1, 0, 0)
+      c.translate(0, -50)
+      drawStrokeHand(c, plan, {
+        seed,
+        weight: s.weight + (r.bold ? 1.45 : 0),
+        natural: s.natural / 100,
+        movement: m,
+        flow: s.flow,
+        variation: s.variation,
+        joins: s.joins,
+        pen: s.instrument,
+      })
+      c.restore()
+    }
+    marks(c, r)
+    return
+  }
   if (s.hand !== 1) {
     const skew = s.tilt / 100 + (r.italic ? 0.16 : 0) + rng() * 0.07 * m
     const scale = s.variation ? 1 + rng() * 0.084 : 1
@@ -201,7 +224,19 @@ export function drawSketch(c: Ctx, d: Sketch, s: Settings) {
   } else if (tool === 'box') c.strokeRect(x, y, X - x, Y - y)
   else if (tool === 'note' && note) {
     c.translate(x, y)
-    word(c, { ink, text: note, w: 0, h: 0 }, s, random(2))
+    if (isStrokeHand(s.hand)) {
+      for (const text of note.split(/(\s+)/).filter(Boolean)) {
+        if (/^\s+$/.test(text)) {
+          c.translate(s.space * text.length, 0)
+          continue
+        }
+        const plan = shapeHand(s.hand, text, s.tracking, s.seed, s.natural, s.joins)
+        if (!plan) break
+        const w = plan.width * horizontal
+        word(c, { ink, text, w, h: 0, writing: { plan, seed: s.seed } }, s, random(2))
+        c.translate(w, 0)
+      }
+    } else word(c, { ink, text: note, w: 0, h: 0 }, s, random(2))
   } else if (tool === 'check') {
     line(c, x, y, x + 16, y + 25)
     line(c, x + 16, y + 25, x + 57, y - 36)
@@ -237,6 +272,7 @@ export function render(
   c.scale(z, z)
   c.lineCap = c.lineJoin = 'round'
   const rnd = random(s.seed + index * 777)
+  const strokeHand = isStrokeHand(s.hand)
   if (!transparent) sheet(c, s, W, H)
   for (const l of page) {
     if (l.type === 'box') {
@@ -250,7 +286,7 @@ export function render(
       continue
     }
     c.save()
-    const m = s.movement,
+    const m = strokeHand ? 0 : s.movement,
       drift = Math.cos(l.y / 142) * 10 * m + rnd() * 10 * m
     c.translate(l.x + drift, l.y + rnd() * m * 7)
     c.scale(l.k, l.k)

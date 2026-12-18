@@ -1,0 +1,11 @@
+Russian Handwritings Tracked — Dmitry Iatsenko and Konstantin Smirnov
+Source: https://doi.org/10.17632/3h6h5d7xg2.2
+Data from the authors' repository: https://github.com/Skvayzer/russian_handwritings_tracked/tree/c662902
+Dataset license: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+HandText adaptations: selected recorded examples, reconstructed pen lifts from
+timing, normalized letter metrics, simplified paths and rendered new text using
+context-dependent selection, spacing, joining curves and simulated pressure.
+No signatures or participants' names are included in the HandText models.
+The dataset authors do not endorse or sponsor HandText.

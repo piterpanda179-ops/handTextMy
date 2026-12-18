@@ -1,5 +1,6 @@
 import type { JSONContent as Node } from '@tiptap/react'
-import { loadHand, measureHand } from './handwriting'
+import { isStrokeHand, loadHand, measureHand, shapeHand } from './handwriting'
+import { handRandom, type HandPlan } from './handwriting/strokes'
 import { advance } from './pen'
 import { dimensions, type Settings } from './model'
 
@@ -13,6 +14,7 @@ export type Run = {
   highlight?: string
   mark?: string
   image?: HTMLImageElement
+  writing?: { plan: HandPlan; seed: number }
   w: number
   h: number
 }
@@ -59,6 +61,7 @@ export const leftEdge = (s: Settings) => Math.max(s.left * 10.33, [3, 4, 6].incl
 export async function layout(body: Node, s: Settings, signal: AbortSignal) {
   if (s.hand !== 1) await loadHand(s.hand)
   signal.throwIfAborted()
+  const strokeHand = isStrokeHand(s.hand)
   let images = documentImages.get(body)
   if (!images) {
     images = new Map()
@@ -87,6 +90,7 @@ export async function layout(body: Node, s: Settings, signal: AbortSignal) {
   }
   async function tokens(n: Node, prefix: string, scale: number, max: number, header = false) {
     const list: Run[] = []
+    const seed = handRandom(s.seed, prefix + (n.content ?? []).map((node) => node.text ?? '').join(''))
     for (const a of [...(prefix ? [{ type: 'text', text: prefix } as Node] : []), ...(n.content ?? [])]) {
       const marks = a.marks ?? [],
         get = (t: string) => marks.find((m) => m.type === t)
@@ -111,9 +115,24 @@ export async function layout(body: Node, s: Settings, signal: AbortSignal) {
           list.push({ text: t, ink, image: im, w: im.width * ratio, h: im.height * ratio })
           continue
         }
-        const w = widthOf(t, s)
-        if (w * scale <= max) list.push({ ...style, text: t, w, h: 0 })
-        else for (const c of t) list.push({ ...style, text: c, w: widthOf(c, s), h: 0 })
+        const run = (text: string): Run => {
+          if (strokeHand) {
+            const tokenSeed = (seed() * 4294967296) | 0
+            if (/^\s+$/.test(text))
+              return {
+                ...style,
+                text,
+                w: text.length * s.space * (1 + ((seed() - 0.5) * s.natural) / 500),
+                h: 0,
+              }
+            const plan = shapeHand(s.hand, text, s.tracking, tokenSeed, s.natural, s.joins)!
+            return { ...style, text, w: plan.width * horizontal, writing: { plan, seed: tokenSeed }, h: 0 }
+          }
+          return { ...style, text, w: widthOf(text, s), h: 0 }
+        }
+        const token = run(t)
+        if (token.w * scale <= max) list.push(token)
+        else for (const c of t) list.push(run(c))
       }
     }
     return list

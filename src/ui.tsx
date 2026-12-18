@@ -10,11 +10,198 @@ import {
   FileText,
   FileArchive,
   SlidersHorizontal,
+  Star,
 } from 'lucide-react'
 import { colors, defaults, papers, sizes, type Settings, type Doc } from './model'
 import { exportDefaults, range } from './files'
-import { drawOriginalExample, hands } from './handwriting'
+import { drawOriginalExample, drawStrokeExample, hands, isStrokeHand, loadHand } from './handwriting'
+import { instruments } from './handwriting/strokes'
 import examples from './handwriting/examples.webp'
+
+const handSamples = import.meta.glob<string>('./handwriting/samples/*.webp', {
+  eager: true,
+  query: '?url&no-inline',
+  import: 'default',
+})
+const demoLine = 'Мама мыла раму. Молоко, ещё молоко. № 25'
+const favoritesKey = 'handtext:favorite-hands'
+
+function HandGallery({ hand: selected, choose }: { hand: number; choose: (id: number) => Promise<void> }) {
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('Все')
+  const [enlarged, enlarge] = useState<number>()
+  const [loading, setLoading] = useState(0)
+  const [sample, setSample] = useState(demoLine)
+  const [sampleStatus, setSampleStatus] = useState('')
+  const [favorites, setFavorites] = useState<number[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? '[]')
+      return Array.isArray(saved) ? hands.map(({ id }) => id).filter((id) => saved.includes(id)) : []
+    } catch {
+      return []
+    }
+  })
+  const custom = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    if (!enlarged || !isStrokeHand(enlarged)) return
+    let active = true
+    setSampleStatus('Загрузка образца…')
+    loadHand(enlarged)
+      .then(() => {
+        if (!active || !custom.current) return
+        drawStrokeExample(custom.current, enlarged, sample)
+        setSampleStatus('')
+      })
+      .catch((error: Error) => {
+        if (active) setSampleStatus(error.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [enlarged, sample])
+  function favorite(id: number) {
+    const next = favorites.includes(id) ? favorites.filter((value) => value !== id) : [...favorites, id]
+    setFavorites(next)
+    try {
+      localStorage.setItem(favoritesKey, JSON.stringify(next))
+    } catch {
+      /* Session-only favorites. */
+    }
+  }
+  const query = search.trim().toLocaleLowerCase('ru').replace(/^№\s*/, '')
+  const listed = hands.filter(
+    (entry) =>
+      (filter === 'Все' ||
+        (filter === 'По образцам' && 'model' in entry) ||
+        (filter === 'Классические' && !('model' in entry)) ||
+        (filter === 'Избранное' && favorites.includes(entry.id))) &&
+      `${entry.id} ${entry.name}`.toLocaleLowerCase('ru').includes(query),
+  )
+  return (
+    <>
+      <h3>Выберите почерк</h3>
+      <input
+        className="handSearch"
+        type="search"
+        aria-label="Поиск почерка"
+        placeholder="Название или номер"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      <div className="handFilters" aria-label="Категории почерков">
+        {['Все', 'По образцам', 'Классические', 'Избранное'].map((category) => (
+          <button
+            type="button"
+            key={category}
+            aria-pressed={filter === category}
+            onClick={() => setFilter(category)}
+          >
+            {category}
+          </button>
+        ))}
+      </div>
+      {enlarged && (
+        <div className="handCustom">
+          <div className="row spread">
+            <strong>Проба почерка № {enlarged}</strong>
+            <Tool name="Закрыть образец" action={() => enlarge(undefined)}>
+              <X />
+            </Tool>
+          </div>
+          <input
+            className="handSearch"
+            aria-label="Текст для образца"
+            maxLength={96}
+            value={sample}
+            onChange={(e) => setSample(e.target.value)}
+          />
+          <canvas ref={custom} width={640} height={150} aria-label={`Образец почерка № ${enlarged}`} />
+          {sampleStatus && <small role="status">{sampleStatus}</small>}
+        </div>
+      )}
+      <div className="fontList" aria-label="Почерки" role="group">
+        {listed.map((hand) => (
+          <div className="handCard" key={hand.id}>
+            <button
+              className="handChoice"
+              type="button"
+              title={hand.name}
+              aria-label={`Шрифт ${hand.id}`}
+              aria-pressed={selected === hand.id}
+              onClick={async () => {
+                setLoading(hand.id)
+                await choose(hand.id)
+                setLoading((pending) => (pending === hand.id ? 0 : pending))
+              }}
+            >
+              <span>
+                № {hand.id} <strong>{hand.name}</strong>
+              </span>
+              {hand.id === 1 ? (
+                <canvas
+                  ref={(canvas) => {
+                    if (canvas) drawOriginalExample(canvas)
+                  }}
+                  width={328}
+                  height={56}
+                  aria-hidden="true"
+                />
+              ) : 'model' in hand ? (
+                <img src={handSamples[`./handwriting/samples/${hand.model}.webp`]} alt="" />
+              ) : (
+                <span
+                  className="fontExample"
+                  aria-hidden="true"
+                  style={{
+                    backgroundImage: `url(${examples})`,
+                    backgroundPosition: `0 ${(hand.id - 2) * 12.5}%`,
+                  }}
+                />
+              )}
+              <span className="fontState">
+                {loading === hand.id ? '…' : selected === hand.id ? <Check size={15} /> : null}
+              </span>
+            </button>
+            <div className="handActions">
+              {'model' in hand && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => enlarge(hand.id)}
+                  aria-label={`Попробовать почерк № ${hand.id}`}
+                >
+                  Свой текст
+                </button>
+              )}
+              <button
+                type="button"
+                className="handStar"
+                aria-pressed={favorites.includes(hand.id)}
+                aria-label={`Почерк № ${hand.id} в избранном`}
+                onClick={() => favorite(hand.id)}
+              >
+                <Star size={16} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {!listed.length && <p className="muted">Почерки не найдены</p>}
+      {filter === 'По образцам' && (
+        <small>
+          Пробные модели.{' '}
+          <a
+            href={`${import.meta.env.BASE_URL}handwriting-licenses/russian-handwritings-tracked.txt`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Источник траекторий пера
+          </a>
+        </small>
+      )}
+    </>
+  )
+}
 
 export function Tool({
   name,
@@ -154,11 +341,6 @@ export function SettingsPanel({
   selectHand: (id: number) => Promise<void>
 }) {
   const [section, select] = useState('Реализм')
-  const [loadingHand, setLoadingHand] = useState(0)
-  const original = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    if (original.current) drawOriginalExample(original.current)
-  }, [tab])
   function slider(key: keyof Settings, name: string, min: number, max: number, step = 1, suffix = '') {
     return (
       <label className="slider">
@@ -193,40 +375,7 @@ export function SettingsPanel({
         <h3>Чернила</h3>
         <Palette color={s.color} change={(color) => set({ color })} />
         {slider('weight', 'Толщина пера', 1.5, 6, 0.1)}
-        <h3>Выберите почерк</h3>
-        <div className="fontList" aria-label="Почерки" role="group">
-          {hands.map((hand) => (
-            <button
-              type="button"
-              key={hand.id}
-              title={hand.name}
-              aria-label={`Шрифт ${hand.id}`}
-              aria-pressed={s.hand === hand.id}
-              onClick={async () => {
-                setLoadingHand(hand.id)
-                await selectHand(hand.id)
-                setLoadingHand((pending) => (pending === hand.id ? 0 : pending))
-              }}
-            >
-              <span>Шрифт {hand.id}</span>
-              {hand.id === 1 ? (
-                <canvas ref={original} width={328} height={56} aria-hidden="true" />
-              ) : (
-                <span
-                  className="fontExample"
-                  aria-hidden="true"
-                  style={{
-                    backgroundImage: `url(${examples})`,
-                    backgroundPosition: `0 ${(hand.id - 2) * 12.5}%`,
-                  }}
-                />
-              )}
-              <span className="fontState">
-                {loadingHand === hand.id ? '…' : s.hand === hand.id ? <Check size={15} /> : null}
-              </span>
-            </button>
-          ))}
-        </div>
+        <HandGallery hand={s.hand} choose={selectHand} />
       </>
     )
   if (tab === 'size')
@@ -292,13 +441,51 @@ export function SettingsPanel({
         <>
           {slider('movement', 'Движение руки', 0, 2, 0.1)}
           {slider('tilt', 'Наклон букв', -20, 30, 1, '%')}
+          {isStrokeHand(s.hand) && (
+            <>
+              <label className="toggle">
+                Пишущий инструмент
+                <select
+                  value={s.instrument}
+                  onChange={(e) => set({ instrument: e.target.value as Settings['instrument'] })}
+                >
+                  {Object.entries(instruments).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {slider('natural', 'Естественность почерка', 0, 100, 1, '%')}
+              {toggle('joins', 'Естественные соединения')}
+              <div className="handFilters" aria-label="Режимы естественности">
+                {(
+                  [
+                    ['Ровный', 0],
+                    ['Аккуратный', 35],
+                    ['Естественный', 75],
+                    ['Свободный', 100],
+                  ] as const
+                ).map(([name, natural]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={s.natural === natural}
+                    onClick={() => set({ natural })}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {toggle('flow', 'Переменный нажим')}
           {toggle('variation', 'Разный размер букв')}
           {toggle('texture', 'Текстура бумаги')}
           {toggle('shadow', 'Затенение листа')}
           {toggle('soft', 'Мягкий фокус')}
           <button className="link" onClick={() => set({ seed: s.seed + 1 })}>
-            Новый вариант почерка
+            Переписать заново
           </button>
         </>
       ) : section === 'Поля' ? (
