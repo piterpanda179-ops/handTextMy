@@ -1,7 +1,9 @@
-import { strFromU8, unzipSync, zipSync } from 'fflate'
+import { strFromU8, unzipSync, Zip, ZipPassThrough } from 'fflate'
 import { dimensions, type Doc } from './model'
 import { render } from './render'
 import type { Page } from './layout'
+
+declare const __OCR_BASE__: string
 
 export function save(blob: Blob, name: string) {
   const a = document.createElement('a')
@@ -33,32 +35,55 @@ export async function download(doc: Doc, pages: Page[], options: typeof exportDe
     ids = range(options.selection, pages.length)
   const name = (doc.title.trim() || 'Конспект').replace(/[<>:"/\\|?*]/g, '_')
   const pdf = options.format === 'PDF' ? await (await import('pdf-lib')).PDFDocument.create() : null
-  const img = options.format === 'PNG' ? 'png' : 'jpeg',
-    files: Record<string, Uint8Array> = {}
+  const img = options.format === 'PNG' ? 'png' : 'jpeg'
+  const chunks: BlobPart[] = []
+  const archive =
+    !pdf && ids.length > 1 && options.zip
+      ? new Zip((error, chunk) => {
+          if (error) throw error
+          chunks.push(
+            chunk.buffer instanceof ArrayBuffer && chunk.byteLength === chunk.buffer.byteLength
+              ? chunk.buffer
+              : new Uint8Array(chunk),
+          )
+        })
+      : null
   const canvas = document.createElement('canvas')
-  for (const [i, n] of ids.entries()) {
-    progress(`Создание страниц: ${i + 1} из ${ids.length}`)
-    render(canvas, pages[n], s, n, sketches, options.quality, img === 'png' && options.transparent)
-    const blob = await new Promise<Blob>((ok, fail) =>
-      canvas.toBlob(
-        (b) => (b ? ok(b) : fail(Error('Недостаточно памяти, выберите качество ниже'))),
-        `image/${img}`,
-        0.96,
-      ),
-    )
-    const label = `${name}-${n + 1}.${img === 'jpeg' ? 'jpg' : 'png'}`
-    if (pdf) {
-      const picture = await pdf.embedJpg(await blob.arrayBuffer()),
-        width = (w * 72) / 25.4,
-        height = (h * 72) / 25.4
-      pdf.addPage([width, height]).drawImage(picture, { width, height, x: 0, y: 0 })
-    } else if (ids.length > 1 && options.zip) files[label] = new Uint8Array(await blob.arrayBuffer())
-    else save(blob, label)
+  try {
+    for (const [i, n] of ids.entries()) {
+      progress(`Создание страниц: ${i + 1} из ${ids.length}`)
+      render(canvas, pages[n], s, n, sketches, options.quality, img === 'png' && options.transparent)
+      const blob = await new Promise<Blob>((ok, fail) =>
+        canvas.toBlob(
+          (b) =>
+            b ? ok(b) : fail(Error('Не удалось создать страницу. Попробуйте выгрузить документ частями.')),
+          `image/${img}`,
+          0.96,
+        ),
+      )
+      const label = `${name}-${n + 1}.${img === 'jpeg' ? 'jpg' : 'png'}`
+      if (pdf) {
+        const picture = await pdf.embedJpg(await blob.arrayBuffer()),
+          width = (w * 72) / 25.4,
+          height = (h * 72) / 25.4
+        pdf.addPage([width, height]).drawImage(picture, { width, height, x: 0, y: 0 })
+      } else if (archive) {
+        const entry = new ZipPassThrough(label)
+        archive.add(entry)
+        entry.push(new Uint8Array(await blob.arrayBuffer()), true)
+      } else save(blob, label)
+    }
+  } finally {
+    canvas.width = canvas.height = 0
   }
-  canvas.width = 0
-  if (pdf) save(new Blob([new Uint8Array(await pdf.save())], { type: 'application/pdf' }), name + '.pdf')
-  if (Object.keys(files).length)
-    save(new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' }), name + '.zip')
+  if (pdf) {
+    const bytes = await pdf.save()
+    save(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), name + '.pdf')
+  }
+  if (archive) {
+    archive.end()
+    save(new Blob(chunks, { type: 'application/zip' }), name + '.zip')
+  }
 }
 
 const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -74,8 +99,12 @@ export async function imageURL(f: Blob) {
   c.width = bitmap.width * z
   c.height = bitmap.height * z
   c.getContext('2d')!.drawImage(bitmap, 0, 0, c.width, c.height)
-  bitmap.close()
-  return c.toDataURL('image/png')
+  try {
+    return c.toDataURL('image/png')
+  } finally {
+    bitmap.close()
+    c.width = c.height = 0
+  }
 }
 export async function importDoc(f: File, progress: Progress) {
   const ext = f.name.split('.').pop()!.toLowerCase()
@@ -104,10 +133,11 @@ export async function importDoc(f: File, progress: Progress) {
   async function ocr(src: File | HTMLCanvasElement) {
     if (!worker) {
       const { createWorker } = await import('tesseract.js')
+      const base = location.origin + __OCR_BASE__
       worker = await createWorker('rus+eng', 1, {
-        workerPath: location.origin + '/ocr/worker.min.js',
-        corePath: location.origin + '/ocr',
-        langPath: location.origin + '/ocr',
+        workerPath: base + '/worker.min.js',
+        corePath: base,
+        langPath: base,
         logger: (e) => {
           if (e.status === 'recognizing text') progress(`Распознавание: ${Math.round(100 * e.progress)}%`)
         },
@@ -131,16 +161,23 @@ export async function importDoc(f: File, progress: Progress) {
             .map((t) => ('str' in t ? t.str + (t.hasEOL ? '\n' : '') : ''))
             .join('')
             .trim()
-          if (text) html += paragraphs(text)
-          else {
-            const canvas = document.createElement('canvas'),
-              viewport = page.getViewport({ scale: 2 })
-            canvas.width = viewport.width
-            canvas.height = viewport.height
-            await page.render({ canvas, viewport }).promise
-            html += await ocr(canvas)
+          try {
+            if (text) html += paragraphs(text)
+            else {
+              const canvas = document.createElement('canvas'),
+                viewport = page.getViewport({ scale: 2 })
+              canvas.width = viewport.width
+              canvas.height = viewport.height
+              try {
+                await page.render({ canvas, viewport }).promise
+                html += await ocr(canvas)
+              } finally {
+                canvas.width = canvas.height = 0
+              }
+            }
+          } finally {
+            page.cleanup()
           }
-          page.cleanup()
         }
       } finally {
         await pdf.destroy()

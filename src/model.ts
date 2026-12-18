@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react'
+import { handId } from './handwriting'
 
 export const colors = ['#254285', '#202128', '#ad3036', '#24664a', '#59429a', '#196979', '#74492e', '#db6c14']
 export const papers = [
@@ -12,6 +13,7 @@ export const papers = [
 ]
 export const sizes = { A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [216, 279], B5: [176, 250] }
 export const defaults = {
+  hand: 1,
   color: colors[0],
   size: 26,
   weight: 3.2,
@@ -41,6 +43,36 @@ export const defaults = {
   seed: 11,
 }
 export type Settings = typeof defaults
+const preferencesKey = 'handtext:settings'
+
+export function preferences(): Settings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? '{}')
+    const entries = Object.entries(defaults).map(([key, fallback]) => {
+      const value = saved?.[key]
+      return [
+        key,
+        typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))
+          ? value
+          : fallback,
+      ]
+    })
+    const settings = { ...defaults, ...Object.fromEntries(entries) }
+    settings.hand = handId(settings.hand)
+    if (!Object.hasOwn(sizes, settings.format) || !papers[settings.paper]) return { ...defaults }
+    return settings
+  } catch {
+    return { ...defaults }
+  }
+}
+
+export function savePreferences(s: Settings) {
+  try {
+    localStorage.setItem(preferencesKey, JSON.stringify(s))
+  } catch {
+    // Editing still works if browser preferences are unavailable.
+  }
+}
 export function dimensions(s: Settings) {
   let [w, h] = sizes[s.format]
   if (s.landscape) [w, h] = [h, w]
@@ -73,7 +105,7 @@ export function readBackup(text: string): Doc {
   }
   if (d?.body?.type !== 'doc' || !Array.isArray(d.sketches) || !d.s || typeof d.title !== 'string')
     throw invalid
-  const s = d.s
+  const s: Settings = { ...d.s, hand: handId(d.s.hand) }
   for (const key of Object.keys(defaults) as (keyof Settings)[]) {
     if (typeof s[key] !== typeof defaults[key] || (typeof s[key] === 'number' && !Number.isFinite(s[key])))
       throw invalid
@@ -99,13 +131,13 @@ export function readBackup(text: string): Doc {
     )
       throw invalid
   }
-  return d
+  return { ...d, s }
 }
 export const empty = (): Doc => ({
   id: crypto.randomUUID(),
   title: 'Новый конспект',
   body: { type: 'doc', content: [{ type: 'paragraph' }] },
-  s: { ...defaults },
+  s: preferences(),
   sketches: [],
   time: Date.now(),
 })

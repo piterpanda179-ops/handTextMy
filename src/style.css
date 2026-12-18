@@ -1,3 +1,21 @@
+@font-face {
+  font-family: 'Onest Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Onest Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/onest/files/onest-latin-wght-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 :root {
   font:
     14px 'Onest Variable',
@@ -162,17 +180,14 @@ small,
 .footer,
 .toggle,
 .slider,
-.docrow,
-.summary,
-.selectedFont {
+.summary {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .spread,
 .toggle,
-.footer,
-.selectedFont {
+.footer {
   justify-content: space-between;
 }
 .wrap {
@@ -229,19 +244,18 @@ header {
 .titleWrap input:hover {
   border-color: var(--border);
 }
-.saved,
 .help {
   padding: 6px 8px;
   font-size: 13px;
-}
-.saved {
-  color: var(--muted);
-  font-weight: 400;
 }
 .intro {
   display: flex;
   align-items: center;
   height: clamp(64px, 9vh, 94px);
+}
+.legacyNotice {
+  white-space: normal;
+  margin-bottom: 6px;
 }
 .workspace {
   background: white;
@@ -726,15 +740,36 @@ dialog {
 .toggle {
   min-height: 40px;
 }
-.selectedFont {
-  padding: 10px;
+.fontList {
+  display: grid;
+  gap: 3px;
+}
+.fontList button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 16px;
+  justify-items: start;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
   border-radius: 8px;
+  font-size: 12px;
+}
+.fontList button[aria-pressed='true'] {
   background: var(--pale);
   color: var(--blue);
 }
-.handDemo {
-  font-size: 17px;
-  font-style: italic;
+.fontList canvas,
+.fontExample {
+  width: min(100%, 190px);
+  aspect-ratio: 328 / 56;
+}
+.fontExample {
+  background-repeat: no-repeat;
+  background-size: 100% 900%;
+}
+.fontState {
+  color: var(--blue);
 }
 .link {
   font-size: 13px;
@@ -860,29 +895,6 @@ dialog::backdrop,
 .shortcut {
   padding: 6px 0;
   font-size: 13px;
-}
-.doclist {
-  max-height: 42vh;
-  overflow: auto;
-  margin: 12px 0;
-}
-.docrow {
-  padding-right: 6px;
-}
-.docrow button:first-child {
-  flex: 1;
-  white-space: normal;
-  justify-content: start;
-  text-align: left;
-  gap: 11px;
-  padding: 10px;
-  overflow-wrap: anywhere;
-}
-.docrow small {
-  display: block;
-}
-.docrow > svg {
-  color: var(--blue);
 }
 .failure,
 .toast,
@@ -1026,7 +1038,6 @@ dialog::backdrop,
   .head i {
     margin: 0 1px;
   }
-  .saved span,
   .help span,
   .titleWrap svg,
   .keys,
@@ -1146,9 +1157,6 @@ dialog::backdrop,
   .fullscreen .footer {
     gap: 2px;
     justify-content: space-between;
-  }
-  .saved {
-    margin-left: auto;
   }
   .titleWrap input:not([type]) {
     width: 100%;

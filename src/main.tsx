@@ -1,78 +1,59 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useEditor, generateJSON } from '@tiptap/react'
-import { get, del, keys, setMany } from 'idb-keyval'
+import { useEditor } from '@tiptap/react'
 import {
   BookOpen,
-  Check,
   ChevronDown,
   CircleHelp,
-  CloudCheck,
   Download,
   FileDown,
-  FilePlus2,
-  FileText,
   FolderOpen,
-  History,
   Keyboard,
   LoaderCircle,
   PanelLeft,
   Pencil,
   Plus,
-  Save,
   Trash2,
   Upload,
   X,
 } from 'lucide-react'
-import '@fontsource-variable/onest'
 import './style.css'
-import { type Doc, empty, sample, readBackup } from './model'
+import { type Doc, empty, sample, readBackup, savePreferences } from './model'
+import { loadHand } from './handwriting'
 import { layout, type Page } from './layout'
 import { About, ExportPanel, Modal, Tool } from './ui'
 import { Input, extensions, cleanHTML, pasteText, type Menu } from './Editor'
 import { Preview } from './Preview'
 import { download, imageURL, importDoc, save } from './files'
 
-const key = (id: string) => 'doc:' + id
-const historyKey = (id: string) => 'history:' + id
-const demo = () => ({ ...empty(), body: generateJSON(sample, extensions), title: 'Разделы философии' })
-async function persist(d: Doc, checkpoint = false) {
-  const data: [string, unknown][] = [
-    [key(d.id), d],
-    ['current', d.id],
-  ]
-  if (checkpoint) {
-    const versions = (await get<Doc[]>(historyKey(d.id))) || []
-    if (versions[0]?.time !== d.time) data.push([historyKey(d.id), [d, ...versions].slice(0, 8)])
-  }
-  await setMany(data)
-}
 function Workspace({
   initial,
   open,
   notify,
+  legacy,
+  removeLegacy,
 }: {
   initial: Doc
   open: (doc: Doc) => void
   notify: (s: string) => void
+  legacy: boolean
+  removeLegacy: () => void
 }) {
   const [doc, setDoc] = useState(initial),
-    [saved, status] = useState('Сохранение…'),
+    [savedTime, setSavedTime] = useState(initial.time),
     [busy, progress] = useState('')
-  const [list, showList] = useState<Doc[]>([]),
-    [versions, history] = useState<Doc[]>([])
   const [modal, show] = useState(''),
     [menu, display] = useState<Menu>(null),
     [tab, switchTo] = useState('input'),
     [draw, setDraw] = useState(false)
-  const [pages, setPages] = useState<Page[]>([]),
+  const [layoutResult, setLayout] = useState<{ body: Doc['body']; s: Doc['s']; pages: Page[] }>(),
     [index, go] = useState(0),
-    [refreshing, refresh] = useState(true),
     [failure, error] = useState('')
   const upload = useRef<HTMLInputElement>(null),
     backup = useRef<HTMLInputElement>(null),
-    lastCheckpoint = useRef(0),
-    latest = useRef(doc)
+    latest = useRef(doc),
+    running = useRef(false),
+    pendingHand = useRef(0)
   const update = useCallback((v: Partial<Doc>) => {
     setDoc((d) => ({ ...d, ...v, time: Date.now() }))
   }, [])
@@ -116,82 +97,85 @@ function Workspace({
   function toggle(id: string, ev: MouseEvent) {
     display(menu?.id === id ? null : { id, anchor: ev.currentTarget.getBoundingClientRect() })
   }
+  const pages = layoutResult?.pages ?? []
+  const refreshing = layoutResult?.body !== doc.body || layoutResult?.s !== doc.s
   const page = Math.min(index, Math.max(0, pages.length - 1)),
-    isEmpty = !!editor?.isEmpty && !doc.sketches.length
+    isEmpty = !!editor?.isEmpty && !doc.sketches.length,
+    dirty =
+      doc.time !== savedTime &&
+      (!isEmpty || initial.body.content?.some((node) => node.content?.length) || initial.sketches.length > 0)
   async function run(job: () => Promise<void>) {
+    if (running.current) return
+    running.current = true
     try {
       progress('Подготовка…')
       await job()
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Не удалось выполнить действие')
     } finally {
+      running.current = false
       progress('')
     }
   }
-  async function store(manual = false) {
+  function saveBackup() {
     const d = latest.current,
-      checkpoint = manual || Date.now() - lastCheckpoint.current > 120000
-    try {
-      await persist(d, checkpoint)
-      if (checkpoint) lastCheckpoint.current = Date.now()
-      if (latest.current === d) status('Сохранено')
-      if (manual) notify('Версия сохранена в браузере')
-    } catch {
-      status('Не сохранено')
-      if (manual) notify('Не удалось сохранить. Скачайте копию в меню «Документы».')
-    }
+      name = (d.title.trim() || 'Конспект').replace(/[<>:"/\\|?*]/g, '_')
+    save(new Blob([JSON.stringify(d)], { type: 'application/json' }), name + '.json')
+    setSavedTime(d.time)
   }
   useEffect(() => {
-    status('Сохранение…')
-    const id = setTimeout(() => void store(), 430)
-    return () => clearTimeout(id)
-  }, [doc])
+    savePreferences(doc.s)
+  }, [doc.s])
   useEffect(() => {
-    const hide = () => {
-      if (document.hidden) void store()
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
     }
-    document.addEventListener('visibilitychange', hide)
-    return () => document.removeEventListener('visibilitychange', hide)
-  }, [])
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
   useEffect(() => {
-    let alive = true
-    refresh(true)
+    const controller = new AbortController()
     error('')
     const id = setTimeout(async () => {
       try {
-        const result = await layout(doc.body, doc.s)
-        if (alive) {
-          setPages(result)
+        const result = await layout(doc.body, doc.s, controller.signal)
+        if (!controller.signal.aborted) {
+          setLayout({ body: doc.body, s: doc.s, pages: result })
           go((n) => Math.min(n, result.length - 1))
         }
       } catch (e) {
-        if (alive) error(e instanceof Error ? e.message : 'Ошибка предпросмотра')
-      } finally {
-        if (alive) refresh(false)
+        if (!controller.signal.aborted) error(e instanceof Error ? e.message : 'Ошибка предпросмотра')
       }
     }, 80)
     return () => {
-      alive = false
+      controller.abort()
       clearTimeout(id)
     }
   }, [doc.body, doc.s])
-  async function files() {
+  function files() {
     close()
-    await store()
-    try {
-      const docs = await Promise.all(
-        (await keys<string>()).filter((k) => k.startsWith('doc:')).map((k) => get<Doc>(k)),
-      )
-      showList(docs.filter((d): d is Doc => !!d).sort((a, b) => b.time - a.time))
-      history((await get<Doc[]>(historyKey(doc.id))) || [])
-    } catch {
-      showList([doc])
-    }
     show('files')
   }
-  async function change(d: Doc) {
-    await store()
-    open(d)
+  function canReplace() {
+    return (
+      !dirty || confirm('Заменить текущий конспект? Если нужна редактируемая копия, сначала сохраните JSON.')
+    )
+  }
+  function change(d: Doc) {
+    if (canReplace()) open(d)
+  }
+  async function selectHand(hand: number) {
+    const request = ++pendingHand.current
+    try {
+      await loadHand(hand)
+      if (request === pendingHand.current) {
+        setDoc((current) => ({ ...current, s: { ...current.s, hand }, time: Date.now() }))
+      }
+    } catch (e) {
+      if (request === pendingHand.current) notify((e as Error).message)
+    }
   }
   function exportPanel() {
     close()
@@ -231,8 +215,8 @@ function Workspace({
       const mod = e.ctrlKey || e.metaKey
       if (mod && ['KeyS', 'KeyO', 'Enter'].includes(e.code)) {
         e.preventDefault()
-        if (e.code === 'KeyS') void store(true)
-        else if (e.code === 'KeyO') void files()
+        if (e.code === 'KeyS') saveBackup()
+        else if (e.code === 'KeyO') backup.current?.click()
         else exportPanel()
         return
       }
@@ -246,6 +230,7 @@ function Workspace({
   })
   if (!editor) return null
   const example = () => {
+    if (!canReplace()) return
     editor.commands.setContent(sample)
     update({ title: 'Разделы философии' })
     go(0)
@@ -270,16 +255,6 @@ function Workspace({
             <Pencil />
           </label>
           <div className="spacer" />
-          <button
-            className="saved"
-            aria-label="Сохранить версию (Ctrl+S)"
-            onClick={() => store(true)}
-            title="Сохранить версию (Ctrl+S)"
-          >
-            {saved === 'Сохранено' ? <CloudCheck /> : <Save />}
-            <span>{saved}</span>
-          </button>
-          <i />
           <button className="help" onClick={() => show('about')}>
             <CircleHelp />
             <span>Помощь</span>
@@ -290,10 +265,15 @@ function Workspace({
         <div className="intro">
           <h1>Напечатанный текст — в рукописные страницы</h1>
         </div>
+        {legacy && (
+          <button className="link legacyNotice" onClick={() => show('legacy')}>
+            В браузере есть конспекты из старой версии
+          </button>
+        )}
         <div className={'workspace ' + tab}>
           <div className="topbar">
             <button className="documents" onClick={files}>
-              <FolderOpen /> Документы <ChevronDown size={14} />
+              <FolderOpen /> JSON <ChevronDown size={14} />
             </button>
             <i />
             <Tool cls="new" name="Новый документ" action={() => change(empty())}>
@@ -335,17 +315,19 @@ function Workspace({
             <Preview
               doc={doc}
               pages={pages}
+              layoutSettings={layoutResult?.s}
               index={page}
               go={go}
               update={update}
               menu={menu}
               toggle={toggle}
               close={close}
-              refreshing={refreshing}
+              refreshing={refreshing && !failure}
               draw={draw}
               setDraw={setDraw}
               empty={isEmpty}
               example={example}
+              selectHand={selectHand}
             />
             {failure && <div className="failure">{failure}</div>}
           </div>
@@ -375,7 +357,7 @@ function Workspace({
               show('')
               const d = readBackup(await f.text())
               editor.schema.nodeFromJSON(d.body).check()
-              await change({ ...d, id: crypto.randomUUID(), time: Date.now() })
+              change({ ...d, id: crypto.randomUUID(), time: Date.now() })
             })
         }}
       />
@@ -392,91 +374,60 @@ function Workspace({
         />
       )}
       {modal === 'about' && <About close={() => show('')} />}
-      {(modal === 'files' || modal === 'history') && (
-        <Modal title={modal === 'files' ? 'Документы' : 'Версии документа'} close={() => show('')}>
-          <div className="seg">
-            <button className={modal === 'files' ? 'on' : ''} onClick={() => show('files')}>
-              <FolderOpen />
-              Мои документы
+      {modal === 'files' && (
+        <Modal title="Редактируемый файл" close={() => show('')}>
+          <p>Конспект открыт только в этой вкладке. Сохраните JSON, чтобы позже продолжить редактирование.</p>
+          <div className="row wrap">
+            <button className="pill" onClick={saveBackup}>
+              <FileDown /> Сохранить JSON
             </button>
-            <button className={modal === 'history' ? 'on' : ''} onClick={() => show('history')}>
-              <History />
-              Версии
+            <button className="pill" onClick={() => backup.current?.click()}>
+              <Upload /> Открыть JSON
             </button>
           </div>
-          <div className="doclist">
-            {(modal === 'files' ? list : versions).map((v, i) => (
-              <div key={i} className="docrow">
-                <button
-                  onClick={() => {
-                    if (modal === 'history')
-                      void change({
-                        ...v,
-                        id: crypto.randomUUID(),
-                        title: v.title + ' (версия)',
-                        time: Date.now(),
-                      })
-                    else if (v.id === doc.id) show('')
-                    else void change(v)
-                  }}
-                >
-                  <FileText />
-                  <span>
-                    {v.title || 'Без названия'}
-                    <small>{new Date(v.time).toLocaleString('ru')}</small>
-                  </span>
-                </button>
-                {modal === 'files' &&
-                  (v.id === doc.id ? (
-                    <Check />
-                  ) : (
-                    <Tool
-                      name="Удалить документ"
-                      action={async () => {
-                        if (confirm(`Удалить «${v.title}» и его версии?`)) {
-                          await del(key(v.id))
-                          await del(historyKey(v.id))
-                          showList(list.filter((x) => x.id !== v.id))
-                        }
-                      }}
-                    >
-                      <Trash2 />
-                    </Tool>
-                  ))}
-              </div>
-            ))}
+        </Modal>
+      )}
+      {modal === 'legacy' && (
+        <Modal title="Конспекты из старой версии" close={() => show('')}>
+          <p>
+            Редактор больше не сохраняет конспекты. Скачайте архив с прежними документами и их версиями,
+            прежде чем очищать хранилище.
+          </p>
+          <div className="row wrap">
+            <button
+              className="pill"
+              disabled={!!busy}
+              onClick={() =>
+                void run(async () => {
+                  const { archiveLegacyDocuments } = await import('./legacy')
+                  await archiveLegacyDocuments()
+                })
+              }
+            >
+              <FileDown /> Скачать архив JSON
+            </button>
+            <button
+              className="pill"
+              disabled={!!busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    'Удалить прежние конспекты и их версии из этого браузера? Восстановить их можно будет только из скачанного архива.',
+                  )
+                ) {
+                  void run(async () => {
+                    const { clearLegacyDocuments } = await import('./legacy')
+                    await clearLegacyDocuments()
+                    show('')
+                    removeLegacy()
+                    notify('Прежние конспекты удалены из браузера')
+                  })
+                }
+              }}
+            >
+              <Trash2 /> Удалить старые данные
+            </button>
           </div>
-          {modal === 'files' ? (
-            <>
-              <div className="row wrap">
-                <button
-                  className="pill"
-                  onClick={() =>
-                    save(new Blob([JSON.stringify(doc)], { type: 'application/json' }), doc.title + '.json')
-                  }
-                >
-                  <FileDown />
-                  Сохранить JSON
-                </button>
-                <button className="pill" onClick={() => backup.current?.click()}>
-                  <Upload />
-                  Открыть JSON
-                </button>
-              </div>
-              <p className="muted">
-                Конспекты хранятся в этом браузере. Для переноса на другое устройство сохраните JSON.
-              </p>
-              <button className="primary full" onClick={() => change(empty())}>
-                <FilePlus2 />
-                Новый документ
-              </button>
-            </>
-          ) : (
-            <p className="muted">
-              Нажмите на дату, чтобы открыть копию. Хранятся последние 8 версий. Ctrl+S сохраняет версию
-              вручную.
-            </p>
-          )}
         </Modal>
       )}
       {busy && (
@@ -491,23 +442,22 @@ function Workspace({
   )
 }
 function App() {
-  const [current, open] = useState<Doc>(),
-    [toast, notify] = useState('')
+  const [current, open] = useState(empty),
+    [toast, notify] = useState(''),
+    [legacy, setLegacy] = useState(false)
   useEffect(() => {
     void (async () => {
       try {
-        const id = await get<string>('current')
-        if (id) {
-          const d = await get<Doc>(key(id))
-          if (d) {
-            open(d)
-            return
-          }
-        }
+        if (
+          typeof indexedDB.databases === 'function' &&
+          !(await indexedDB.databases()).some((database) => database.name === 'keyval-store')
+        )
+          return
+        const { hasLegacyDocuments } = await import('./legacy')
+        setLegacy(await hasLegacyDocuments())
       } catch {
-        notify('Хранилище браузера недоступно')
+        // The current document never needs IndexedDB.
       }
-      open(demo())
     })()
   }, [])
   useEffect(() => {
@@ -518,7 +468,14 @@ function App() {
   }, [toast])
   return (
     <>
-      {current && <Workspace key={current.id} initial={current} open={open} notify={notify} />}
+      <Workspace
+        key={current.id}
+        initial={current}
+        open={open}
+        notify={notify}
+        legacy={legacy}
+        removeLegacy={() => setLegacy(false)}
+      />
       {toast && (
         <div role="status" className="toast">
           {toast}

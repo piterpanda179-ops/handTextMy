@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 import { colors, defaults, papers, sizes, type Settings, type Doc } from './model'
 import { exportDefaults, range } from './files'
+import { drawOriginalExample, hands } from './handwriting'
+import examples from './handwriting/examples.webp'
 
 export function Tool({
   name,
@@ -95,7 +97,7 @@ export function Popup({
       window.removeEventListener('resize', close)
     }
   }, [close])
-  const width = wide ? 352 : 258,
+  const width = Math.min(wide ? 352 : 258, innerWidth - 20),
     top = Math.min(anchor.bottom + 7, innerHeight * 0.5)
   return createPortal(
     <div
@@ -144,12 +146,19 @@ export function SettingsPanel({
   tab,
   s,
   set,
+  selectHand,
 }: {
   tab: string
   s: Settings
   set: (part: Partial<Settings>) => void
+  selectHand: (id: number) => Promise<void>
 }) {
   const [section, select] = useState('Реализм')
+  const [loadingHand, setLoadingHand] = useState(0)
+  const original = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    if (original.current) drawOriginalExample(original.current)
+  }, [tab])
   function slider(key: keyof Settings, name: string, min: number, max: number, step = 1, suffix = '') {
     return (
       <label className="slider">
@@ -184,12 +193,40 @@ export function SettingsPanel({
         <h3>Чернила</h3>
         <Palette color={s.color} change={(color) => set({ color })} />
         {slider('weight', 'Толщина пера', 1.5, 6, 0.1)}
-        <hr />
-        <div className="selectedFont">
-          <span className="handDemo">Шрифт № 1</span>
-          <Check />
+        <h3>Выберите почерк</h3>
+        <div className="fontList" aria-label="Почерки" role="group">
+          {hands.map((hand) => (
+            <button
+              type="button"
+              key={hand.id}
+              title={hand.name}
+              aria-label={`Шрифт ${hand.id}`}
+              aria-pressed={s.hand === hand.id}
+              onClick={async () => {
+                setLoadingHand(hand.id)
+                await selectHand(hand.id)
+                setLoadingHand((pending) => (pending === hand.id ? 0 : pending))
+              }}
+            >
+              <span>Шрифт {hand.id}</span>
+              {hand.id === 1 ? (
+                <canvas ref={original} width={328} height={56} aria-hidden="true" />
+              ) : (
+                <span
+                  className="fontExample"
+                  aria-hidden="true"
+                  style={{
+                    backgroundImage: `url(${examples})`,
+                    backgroundPosition: `0 ${(hand.id - 2) * 12.5}%`,
+                  }}
+                />
+              )}
+              <span className="fontState">
+                {loadingHand === hand.id ? '…' : s.hand === hand.id ? <Check size={15} /> : null}
+              </span>
+            </button>
+          ))}
         </div>
-        <p className="muted">Рукописный почерк по образцам конспектов. Кириллица, латиница и цифры.</p>
       </>
     )
   if (tab === 'size')
@@ -396,21 +433,21 @@ export function About({ close }: { close: () => void }) {
         появится на листе справа.
       </p>
       <p>
-        В меню «Шрифт 1» меняются чернила и толщина пера. Кнопка <SlidersHorizontal /> открывает настройки
-        реализма, полей и формата листа.
+        В меню «Шрифт» можно выбрать почерк, чернила и толщину пера. Кнопка <SlidersHorizontal /> открывает
+        настройки реализма, полей и формата листа.
       </p>
       <p>
         Формулы пишите внутри <code>$…$</code> или вставляйте через Σ. Для перехода на чистую страницу
         используйте «Ещё» <ArrowRight /> «Разрыв страницы».
       </p>
       <p>
-        Конспекты сохраняются в этом браузере. Чтобы перенести редактируемый файл, откройте «Документы» и
-        сохраните копию .json. Рисунки привязаны к номеру листа.
+        Конспекты не сохраняются автоматически. Чтобы продолжить работу позже, выберите «JSON» → «Сохранить
+        JSON». Рисунки привязаны к номеру листа.
       </p>
       <h3>Горячие клавиши</h3>
       {[
-        ['Ctrl + S', 'Сохранить'],
-        ['Ctrl + O', 'Документы'],
+        ['Ctrl + S', 'Сохранить JSON'],
+        ['Ctrl + O', 'Открыть JSON'],
         ['Ctrl + Enter', 'Скачать'],
         ['Ctrl + Z / Y', 'Отменить / повторить'],
         ['Tab / Shift + Tab', 'Вложенность списка'],

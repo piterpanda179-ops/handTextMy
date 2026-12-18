@@ -1,4 +1,5 @@
 import type { JSONContent as Node } from '@tiptap/react'
+import { loadHand, measureHand } from './handwriting'
 import { advance } from './pen'
 import { dimensions, type Settings } from './model'
 
@@ -25,28 +26,45 @@ type Line = {
   h: number
 }
 export type Page = Line[]
-const sources = new Map<string, Promise<HTMLImageElement>>()
-function picture(src: string) {
+type Images = Map<string, Promise<HTMLImageElement>>
+function picture(src: string, sources: Images) {
   if (!sources.has(src))
     sources.set(
       src,
-      new Promise((resolve, reject) => {
+      new Promise<HTMLImageElement>((resolve, reject) => {
         const im = new Image()
         im.onload = () => resolve(im)
         im.onerror = () => reject(Error('Не удалось открыть изображение. Вставьте файл с устройства.'))
         im.src = src
+      }).catch((error) => {
+        sources.delete(src)
+        throw error
       }),
     )
-  if (sources.size > 40) sources.delete(sources.keys().next().value!)
   return sources.get(src)!
 }
 export const horizontal = 0.96
-export const widthOf = (t: string, s: Settings) =>
-  Array.from(t).reduce((n, c) => n + (/\s/.test(c) ? s.space : (advance(c) + s.tracking) * horizontal), 0)
+const documentImages = new WeakMap<Node, Images>()
+function widthOf(text: string, s: Settings) {
+  if (s.hand === 1) {
+    let width = 0
+    for (const char of text) width += /\s/.test(char) ? s.space : (advance(char) + s.tracking) * horizontal
+    return width
+  }
+  return /^\s+$/.test(text) ? text.length * s.space : measureHand(text, s.hand, s.tracking) * horizontal
+}
 export const isRuled = (s: Settings) => s.ruled && ![0, 5].includes(s.paper)
 export const step = (s: Settings) => (s.line * s.size) / 26
 export const leftEdge = (s: Settings) => Math.max(s.left * 10.33, [3, 4, 6].includes(s.paper) ? 240 : 0)
-export async function layout(body: Node, s: Settings) {
+export async function layout(body: Node, s: Settings, signal: AbortSignal) {
+  if (s.hand !== 1) await loadHand(s.hand)
+  signal.throwIfAborted()
+  let images = documentImages.get(body)
+  if (!images) {
+    images = new Map()
+    documentImages.set(body, images)
+  }
+  const sources = images
   const { W, H } = dimensions(s),
     left = leftEdge(s),
     width = W - left - s.right * 10.33,
@@ -56,7 +74,8 @@ export async function layout(body: Node, s: Settings) {
     unit = step(s),
     align = isRuled(s),
     pages: Page[] = [[]]
-  let y = top
+  let y = top,
+    lastYield = performance.now()
   function reserve(height: number) {
     if (y + height > limit + 0.5 && pages.at(-1)!.length) {
       pages.push([])
@@ -87,7 +106,7 @@ export async function layout(body: Node, s: Settings) {
         .filter(Boolean)) {
         if (/^(\$[^$]|\$\$|\\[([])/.test(t) && t.length > 2 && /(\$|\\[)\]])$/.test(t)) {
           const { formula } = await import('./math')
-          const im = await picture(formula(t.replace(/^\$+|\$+$|^\\[([]|\\[)\]]$/g, ''), ink))
+          const im = await picture(formula(t.replace(/^\$+|\$+$|^\\[([]|\\[)\]]$/g, ''), ink), sources)
           const ratio = Math.min(0.38, max / scale / im.width, ((limit - top) * 0.75) / scale / im.height)
           list.push({ text: t, ink, image: im, w: im.width * ratio, h: im.height * ratio })
           continue
@@ -138,13 +157,18 @@ export async function layout(body: Node, s: Settings) {
     y += h + (align && !cell ? (s.skip - 1) * unit : 0)
   }
   async function block(n: Node, depth = 0, prefix = '') {
+    if (performance.now() - lastYield > 20) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      lastYield = performance.now()
+    }
+    signal.throwIfAborted()
     const children = n.content ?? [],
       x = left + Math.min(depth * 110, width * 0.6),
       max = width - x + left
     switch (n.type) {
       case 'image': {
         if (!/^data:image\//i.test(n.attrs?.src)) return
-        const image = await picture(n.attrs!.src),
+        const image = await picture(n.attrs!.src, sources),
           r = Math.min(max / image.width, ((limit - top) * 0.9) / image.height, 2.65)
         const w = image.width * r,
           h = image.height * r

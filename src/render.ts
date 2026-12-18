@@ -1,8 +1,10 @@
 import { advance, glyph } from './pen'
 import { dimensions, type Sketch, type Settings } from './model'
 import { horizontal, leftEdge, step, type Page, type Run } from './layout'
+import { drawHand } from './handwriting'
 
 type Ctx = CanvasRenderingContext2D
+let grain: HTMLCanvasElement | undefined
 function random(seed: number) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -43,14 +45,16 @@ function sheet(c: Ctx, s: Settings, W: number, H: number) {
     }
   }
   if (s.texture || photo) {
-    const scratch = document.createElement('canvas')
-    scratch.width = scratch.height = 240
-    const g = scratch.getContext('2d')!,
-      img = g.createImageData(240, 240),
-      rnd = random(132)
-    for (let i = 3; i < img.data.length; i += 4) img.data[i] = (rnd() + 0.5) * 14
-    g.putImageData(img, 0, 0)
-    c.fillStyle = c.createPattern(scratch, 'repeat')!
+    if (!grain) {
+      grain = document.createElement('canvas')
+      grain.width = grain.height = 240
+      const g = grain.getContext('2d')!,
+        img = g.createImageData(240, 240),
+        rnd = random(132)
+      for (let i = 3; i < img.data.length; i += 4) img.data[i] = (rnd() + 0.5) * 14
+      g.putImageData(img, 0, 0)
+    }
+    c.fillStyle = c.createPattern(grain, 'repeat')!
     c.fillRect(0, 0, W, H)
   }
   if (s.shadow || photo) {
@@ -128,6 +132,28 @@ function word(c: Ctx, r: Run, s: Settings, rng: () => number) {
   }
   c.fillStyle = c.strokeStyle = r.ink
   const m = s.movement
+  if (s.hand !== 1) {
+    const skew = s.tilt / 100 + (r.italic ? 0.16 : 0) + rng() * 0.07 * m
+    const scale = s.variation ? 1 + rng() * 0.084 : 1
+    const weight = s.weight * 0.94 + (r.bold ? 1.65 : 0) + (s.flow ? rng() * 0.8 : 0)
+    let x = 0
+    for (const part of r.text.split(/(\s+)/)) {
+      if (!part) continue
+      if (/^\s+$/.test(part)) {
+        x += part.length * s.space
+        continue
+      }
+      c.save()
+      c.translate(x, 50 + rng() * m * 3)
+      c.transform(horizontal, rng() * 0.052 * m, -skew, scale, 0, 0)
+      c.translate(0, -50)
+      c.globalAlpha = s.flow ? 0.954 + rng() * 0.088 : 1
+      x += drawHand(c, part, s.hand, s.tracking, weight) * horizontal
+      c.restore()
+    }
+    marks(c, r)
+    return
+  }
   if (!/^\s+$/.test(r.text)) {
     let x = 0
     for (const char of r.text) {

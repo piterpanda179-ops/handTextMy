@@ -28,6 +28,7 @@ import type { Menu } from './Editor'
 export function Preview({
   doc,
   pages,
+  layoutSettings,
   index,
   go,
   update,
@@ -39,9 +40,11 @@ export function Preview({
   setDraw,
   empty,
   example,
+  selectHand,
 }: {
   doc: Doc
   pages: Page[]
+  layoutSettings?: Settings
   index: number
   go: (v: number) => void
   update: (v: Partial<Doc>) => void
@@ -53,6 +56,7 @@ export function Preview({
   setDraw: (v: boolean) => void
   empty: boolean
   example: () => void
+  selectHand: (id: number) => Promise<void>
 }) {
   const { s, sketches } = doc,
     { W, H } = dimensions(s),
@@ -95,8 +99,9 @@ export function Preview({
     (Math.max(160, Math.min(box[0] - 44, Math.max(440, (((box[1] - 22) * W) / H) * 1.27))) * zoom) / 100
   const pixels = Math.min(4096, Math.max(1700, Math.ceil(pageWidth * Math.max(H / W, 1) * 2)))
   useLayoutEffect(() => {
-    if (page && canvas.current) render(canvas.current, page, s, index, sketches, pixels)
-  }, [s, page, index, sketches, pixels])
+    if (page && layoutSettings && canvas.current)
+      render(canvas.current, page, layoutSettings, index, sketches, pixels)
+  }, [layoutSettings, page, index, sketches, pixels])
   const pos = (e: PointerEvent): Point => {
     const r = e.currentTarget.getBoundingClientRect()
     return [((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height]
@@ -125,7 +130,7 @@ export function Preview({
     if (tool !== 'note' || note) update({ sketches: [...sketches, d] })
   }
   const choices = [
-    ['ink', 'Шрифт 1'],
+    ['ink', `Шрифт ${s.hand}`],
     ['size', 'Размер ' + s.size],
     ['paper', papers[s.paper]],
     ['adjust', 'Другие настройки'],
@@ -225,8 +230,8 @@ export function Preview({
           {draw && (
             <canvas
               ref={overlay}
-              width={W}
-              height={H}
+              width={Math.round((pixels * W) / Math.max(W, H))}
+              height={Math.round((pixels * H) / Math.max(W, H))}
               className="drawLayer"
               onPointerDown={start}
               onPointerMove={move}
@@ -279,7 +284,7 @@ export function Preview({
       </div>
       {menu && choices.some(([id]) => id === menu.id) && (
         <Popup anchor={menu.anchor} close={close} wide>
-          <SettingsPanel tab={menu.id} s={s} set={settings} />
+          <SettingsPanel tab={menu.id} s={s} set={settings} selectHand={selectHand} />
         </Popup>
       )}
     </section>
