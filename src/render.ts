@@ -20,14 +20,15 @@ function line(c: Ctx, x: number, y: number, X: number, Y: number, bend = 0) {
 }
 function sheet(c: Ctx, s: Settings, W: number, H: number) {
   const photo = s.paper === 6,
-    grid = s.paper === 2 || s.paper === 4 || photo,
+    grid = s.paper === 2 || s.paper === 4 || s.paper === 7 || photo,
     dot = s.paper === 5
   c.fillStyle = photo ? '#faf9ef' : s.paperColor
   c.fillRect(0, 0, W, H)
   if (s.paper) {
-    const gap = step(s) / (grid || dot ? 2 : 1),
+    const density = s.paper === 7 ? 4 : grid || dot || s.paper === 8 ? 2 : 1
+    const gap = step(s) / density,
       start = (s.top * 10.33 + step(s) * 0.71) % gap
-    c.lineWidth = 1.8
+    c.lineWidth = s.ruleWeight
     c.strokeStyle = c.fillStyle = s.ruleColor
     for (let y = start; y < H; y += gap) {
       if (dot) {
@@ -39,10 +40,17 @@ function sheet(c: Ctx, s: Settings, W: number, H: number) {
       } else line(c, 0, y, W, y)
     }
     if (grid) for (let x = leftEdge(s) % gap; x < W; x += gap) line(c, x, 0, x, H)
+    if (s.paper === 9) {
+      c.save()
+      c.globalAlpha = 0.55
+      for (let x = 0; x < W + H * 0.42; x += gap) line(c, x, 0, x - H * 0.42, H)
+      c.restore()
+    }
     if ([3, 4, 6].includes(s.paper)) {
-      c.strokeStyle = '#f18d98'
+      c.strokeStyle = s.marginColor
       c.lineWidth = 3
-      line(c, leftEdge(s) - 32, 0, leftEdge(s) - 32, H)
+      const margin = leftEdge(s) - Math.round(s.marginOffset * 10.33)
+      line(c, margin, 0, margin, H)
     }
   }
   if (s.texture || photo) {

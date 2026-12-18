@@ -189,7 +189,7 @@ function HandGallery({ hand: selected, choose }: { hand: number; choose: (id: nu
       {!listed.length && <p className="muted">Почерки не найдены</p>}
       {filter === 'По образцам' && (
         <small>
-          Пробные модели.{' '}
+          Почерки по реальным траекториям пера.{' '}
           <a
             href={`${import.meta.env.BASE_URL}handwriting-licenses/russian-handwritings-tracked.txt`}
             target="_blank"
@@ -415,10 +415,26 @@ export function SettingsPanel({
           </label>
         )}
         {s.paper > 0 && (
-          <label className="toggle">
-            Цвет разметки
-            <input type="color" value={s.ruleColor} onChange={(e) => set({ ruleColor: e.target.value })} />
-          </label>
+          <>
+            <label className="toggle">
+              Цвет разметки
+              <input type="color" value={s.ruleColor} onChange={(e) => set({ ruleColor: e.target.value })} />
+            </label>
+            {slider('ruleWeight', 'Толщина разметки', 0.4, 4, 0.1)}
+          </>
+        )}
+        {[3, 4, 6].includes(s.paper) && (
+          <>
+            <label className="toggle">
+              Цвет поля
+              <input
+                type="color"
+                value={s.marginColor}
+                onChange={(e) => set({ marginColor: e.target.value })}
+              />
+            </label>
+            {slider('marginOffset', 'Зазор до поля', 1, 12, 0.1, ' мм')}
+          </>
         )}
         {s.paper !== 0 && s.paper !== 5 && (
           <>
@@ -464,6 +480,7 @@ export function SettingsPanel({
                     ['Ровный', 0],
                     ['Аккуратный', 35],
                     ['Естественный', 75],
+                    ['Быстрый', 88],
                     ['Свободный', 100],
                   ] as const
                 ).map(([name, natural]) => (
@@ -477,6 +494,21 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
+              <button
+                className="link"
+                onClick={() =>
+                  set({
+                    natural: defaults.natural,
+                    joins: defaults.joins,
+                    movement: defaults.movement,
+                    tilt: defaults.tilt,
+                    variation: defaults.variation,
+                    flow: defaults.flow,
+                  })
+                }
+              >
+                Сбросить естественность
+              </button>
             </>
           )}
           {toggle('flow', 'Переменный нажим')}

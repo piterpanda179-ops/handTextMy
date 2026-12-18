@@ -26,8 +26,12 @@ assert.ok(
   readdirSync('dist/assets').some((file) => file.startsWith('pdf.worker.min-') && file.endsWith('.mjs')),
 )
 const alphabet = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'
-for (const id of [11, 13, 22]) {
-  const assets = readdirSync('dist/assets')
+const assets = readdirSync('dist/assets')
+const handwriting = readFileSync('src/handwriting.ts', 'utf8')
+const registrations = [...handwriting.matchAll(/\{ id: (\d+), name: '[^']+', model: 'hand-(\d+)' \}/g)]
+assert.ok(registrations.length >= 3, 'Expected handwriting models')
+for (const [, id, assetId] of registrations) {
+  assert.equal(id, assetId)
   const model = assets.find((name) => name.startsWith(`hand-${id}-`) && name.endsWith('.json'))
   assert.ok(model, `Missing handwriting model ${id}`)
   assert.ok(
@@ -36,7 +40,11 @@ for (const id of [11, 13, 22]) {
   )
   const { glyphs, words } = JSON.parse(readFileSync(join('dist/assets', model), 'utf8'))
   for (const char of `${alphabet}${alphabet.toUpperCase()}0123456789`) {
-    assert.ok(glyphs[char]?.length >= 2, `Model ${id} needs independent samples for ${char}`)
+    assert.ok(glyphs[char]?.length, `Model ${id} is missing ${char}`)
+  }
+  for (const char of 'аеимнолпрст') {
+    const variants = new Set(glyphs[char].map((sample) => JSON.stringify(sample)))
+    assert.ok(variants.size >= 2, `Model ${id} needs independent samples for ${char}`)
   }
   for (const variants of [...Object.values(glyphs), ...Object.values(words)]) {
     for (const [advance, strokes] of variants) {

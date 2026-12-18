@@ -13,8 +13,16 @@ export const hands = [
   { id: 9, name: 'Shantell Sans', file: 'shantell-sans', size: 50 },
   { id: 10, name: 'Underdog', file: 'underdog', size: 58 },
   { id: 11, name: 'Аккуратный', model: 'hand-11' },
+  { id: 12, name: 'Плотный', model: 'hand-12' },
   { id: 13, name: 'Быстрый', model: 'hand-13' },
+  { id: 14, name: 'Лекционный', model: 'hand-14' },
+  { id: 15, name: 'Узкий', model: 'hand-15' },
+  { id: 16, name: 'Короткий штрих', model: 'hand-16' },
+  { id: 17, name: 'Размашистый', model: 'hand-17' },
+  { id: 18, name: 'Полупечатный', model: 'hand-18' },
   { id: 22, name: 'Повседневный', model: 'hand-22' },
+  { id: 23, name: 'Лёгкий', model: 'hand-23' },
+  { id: 24, name: 'Угловатый', model: 'hand-24' },
 ] as const
 
 type Font = Extract<(typeof hands)[number], { file: string }>

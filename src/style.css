@@ -883,6 +883,19 @@ dialog {
 .p6 {
   box-shadow: inset 5px 2px 7px #43391249;
 }
+.p7 {
+  background:
+    repeating-linear-gradient(transparent 0 2px, #c4d8f5 2px 3px),
+    repeating-linear-gradient(90deg, transparent 0 2px, #c4d8f5 2px 3px);
+}
+.p8 {
+  background: repeating-linear-gradient(transparent 0 3px, #bad1f0 3px 4px);
+}
+.p9 {
+  background:
+    repeating-linear-gradient(transparent 0 5px, #bad1f0 5px 6px),
+    repeating-linear-gradient(120deg, transparent 0 6px, #c4d8f5 6px 7px);
+}
 dialog {
   width: 445px;
   max-height: 91dvh;

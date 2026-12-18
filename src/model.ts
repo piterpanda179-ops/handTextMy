@@ -11,6 +11,9 @@ export const papers = [
   'Клетка с полями',
   'Точки',
   'Фото тетради',
+  'Мелкая клетка',
+  'Узкая линейка',
+  'Косая разлиновка',
 ]
 export const sizes = { A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [216, 279], B5: [176, 250] }
 export const defaults = {
@@ -41,6 +44,9 @@ export const defaults = {
   skip: 1,
   paperColor: '#ffffff',
   ruleColor: '#b6d1f1',
+  ruleWeight: 1.8,
+  marginColor: '#f18d98',
+  marginOffset: 3.1,
   seed: 11,
   natural: 75,
   joins: true,
@@ -63,6 +69,8 @@ function allowedSettings(settings: Partial<Settings>) {
   result.hand = handId(result.hand)
   if (!Object.hasOwn(instruments, result.instrument)) result.instrument = defaults.instrument
   result.natural = Math.max(0, Math.min(100, result.natural))
+  result.ruleWeight = Math.max(0.4, Math.min(4, result.ruleWeight))
+  result.marginOffset = Math.max(1, Math.min(12, result.marginOffset))
   return result
 }
 
@@ -116,13 +124,16 @@ export function readBackup(text: string): Doc {
   }
   if (d?.body?.type !== 'doc' || !Array.isArray(d.sketches) || !d.s || typeof d.title !== 'string')
     throw invalid
-  const { natural, joins, instrument } = defaults
+  const { natural, joins, instrument, ruleWeight, marginColor, marginOffset } = defaults
   const previous: Partial<Settings> = d.s
   const s = {
     ...previous,
     natural: previous.natural ?? natural,
     joins: previous.joins ?? joins,
     instrument: previous.instrument ?? instrument,
+    ruleWeight: previous.ruleWeight ?? ruleWeight,
+    marginColor: previous.marginColor ?? marginColor,
+    marginOffset: previous.marginOffset ?? marginOffset,
     hand: handId(previous.hand),
   } as Settings
   for (const key of Object.keys(defaults) as (keyof Settings)[]) {
